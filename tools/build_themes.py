@@ -160,8 +160,8 @@ THEMES = [
 ]
 
 
-def render_to(c, t, path, density="std", clean=False):
-    doc, th = engine.build_html(c, t, density=density, measure=not clean)
+def render_to(c, t, path, density="std", clean=False, pages=None):
+    doc, th = engine.build_html(c, t, density=density, measure=not clean, pages=pages)
     io.open(path, "w", encoding="utf-8").write(doc)
     return doc, th
 
@@ -169,9 +169,9 @@ def render_to(c, t, path, density="std", clean=False):
 OVER, LOOSE = 99.5, 72.0  # 贴底线与半空线（填充率 %）
 
 
-def decide_density(path, profile=None):
+def decide_density(path, profile=None, pages=2):
     """逐页定密度档：溢出或贴底→tight，大面积半空→roomy，其余 std。返回 (每页的档, 每页每栏填充率)。"""
-    fills = shoot.measure(path, 2, profile)
+    fills = shoot.measure(path, pages, profile)
     ds = []
     for cols, over in fills:
         if not cols:
@@ -185,19 +185,21 @@ def decide_density(path, profile=None):
     return tuple(ds), fills
 
 
-def fit(c, t, path, clean=False, rounds=3, profile=None, fixed=None):
+def fit(c, t, path, clean=False, rounds=3, profile=None, fixed=None, pages=None):
     """渲染并逐页自动选密度档（调过的页不再回调），最多三轮；最后按 clean 落盘。
-    fixed 给了就不自动选，直接用它（如 ("tight", "roomy")）。
+    fixed 给了就不自动选，直接用它（如 ("tight", "roomy") 或 ("std",)）。
+    pages：1 或 2；默认读 c.get('pages', 2)。
     返回 (doc, th, 每页的档, 每页每栏填充率)。profile 并发时各线程自备 Chrome 配置目录。"""
-    ds, fills = tuple(fixed) if fixed else ("std", "std"), []
+    n_pages = int(pages if pages is not None else c.get("pages", 2))
+    ds, fills = tuple(fixed[:n_pages]) if fixed else ("std",) * n_pages, []
     for _ in range(1 if fixed else rounds):
-        render_to(c, t, path, ds)  # 带量尺脚本才量得了
-        want, fills = decide_density(path, profile)
+        render_to(c, t, path, ds, pages=n_pages)  # 带量尺脚本才量得了
+        want, fills = decide_density(path, profile, pages=n_pages)
         nxt = tuple(w if d == "std" else d for w, d in zip(want, ds))
         if fixed or nxt == ds:
             break
         ds = nxt
-    doc, th = render_to(c, t, path, ds, clean)
+    doc, th = render_to(c, t, path, ds, clean, pages=n_pages)
     return doc, th, ds, fills
 
 

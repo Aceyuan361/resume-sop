@@ -307,12 +307,17 @@ const COPY = __COPY__;
 
   function showImg(img) {
     var t = byKey[img.getAttribute('data-k')];
-    img.src = state.p2 ? t.p2 : t.p1;
-    img.alt = t.name + '主题的简历第 ' + (state.p2 ? 2 : 1) + ' 页';
+    var useP2 = state.p2 && !!t.p2;
+    img.src = useP2 ? t.p2 : t.p1;
+    img.alt = t.name + '主题的简历第 ' + (useP2 ? 2 : 1) + ' 页';
   }
 
   function render() {
     var vis = T.filter(visible), names = activeNames();
+    var hasP2 = T.some(function (t) { return !!t.p2; });
+    if (!hasP2) state.p2 = false;
+    var sw = $('#p2').closest('.switch');
+    if (sw) sw.hidden = !hasP2;
     T.forEach(function (t) { cards[t.key].hidden = vis.indexOf(t) < 0; });
     $('#grid').classList.toggle('grid--few', state.onlyPin && vis.length > 0 && vis.length <= 3);
     var s = $('#status');
@@ -372,7 +377,10 @@ const COPY = __COPY__;
     $('.lb__name', lb).textContent = t.name; $('.lb__key', lb).textContent = t.key;
     $('.lb__meta', lb).textContent = V.looks[t.look] + ' · ' + V.layouts[t.layout] + ' · 适合：' + t.who;
     var imgs = $$('.lb__pages img', lb);
-    [t.p1, t.p2].forEach(function (src, i) { imgs[i].src = src; imgs[i].alt = t.name + '主题的简历第 ' + (i + 1) + ' 页'; });
+    [t.p1, t.p2].forEach(function (src, i) {
+      imgs[i].hidden = !src;
+      if (src) { imgs[i].src = src; imgs[i].alt = t.name + '主题的简历第 ' + (i + 1) + ' 页'; }
+    });
     var p = $('.lb__pin', lb), on = !!state.pin[t.key];
     p.setAttribute('aria-pressed', on ? 'true' : 'false'); p.setAttribute('aria-label', '把' + t.name + (on ? '移出已选' : '加入已选'));
     var list = lbList(), i = list.indexOf(t.key);

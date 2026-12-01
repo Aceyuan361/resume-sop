@@ -55,10 +55,11 @@ def js(obj):
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
 
 
-def build(content=None, keys=None, out=None, reuse=False, no_photo=False, note=None, open_it=False):
+def build(content=None, keys=None, out=None, reuse=False, no_photo=False, note=None, open_it=False, pages=None):
     c = engine.load_content(content)
     if no_photo:
         c["photo"] = None
+    n_pages = int(c.get("pages", 2)) if pages in (None, "auto") else int(pages)
     known = [t["key"] for t in bt.THEMES]
     unknown = [k for k in (keys or []) if k not in known]
     if unknown:
@@ -74,7 +75,7 @@ def build(content=None, keys=None, out=None, reuse=False, no_photo=False, note=N
         try:
             if not (reuse and os.path.isfile(path)):
                 path = os.path.join(tmp, t["key"] + ".html")
-                _doc, _th, _ds, fills = bt.fit(c, t, path, clean=True, profile=prof)
+                _doc, _th, _ds, fills = bt.fit(c, t, path, clean=True, profile=prof, pages=n_pages)
                 overs.extend("%s 第%d页放不下" % (t["key"], n + 1) for n, (_cols, over) in enumerate(fills) if over)
             return path
         finally:
@@ -83,12 +84,14 @@ def build(content=None, keys=None, out=None, reuse=False, no_photo=False, note=N
     try:
         with ThreadPoolExecutor(WORKERS) as ex:
             paths = list(ex.map(fit_one, enumerate(themes)))
-        shots = shoot.render_set([(p, os.path.join(tmp, "shot-" + t["key"])) for p, t in zip(paths, themes)], WORKERS)
+        shots = shoot.render_set([(p, os.path.join(tmp, "shot-" + t["key"]), n_pages) for p, t in zip(paths, themes)], WORKERS, pages=n_pages)
         rows = []
         for t, path in zip(themes, paths):
-            p1, p2 = shots[os.path.join(tmp, "shot-" + t["key"])]
+            pngs = shots[os.path.join(tmp, "shot-" + t["key"])]
+            p1 = pngs[0]
+            p2 = pngs[1] if len(pngs) > 1 else None
             rows.append({"key": t["key"], "name": t["name"], "look": t["look"], "layout": t["layout"],
-                         "who": t["who"], "scenes": list(t["scenes"]), "p1": webp(p1), "p2": webp(p2)})
+                         "who": t["who"], "scenes": list(t["scenes"]), "p1": webp(p1), "p2": webp(p2) if p2 else ""})
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -134,10 +137,11 @@ def main():
     ap.add_argument("--out", help="输出的 HTML 路径，默认 references/gallery.html")
     ap.add_argument("--reuse", action="store_true", help="直接用已排好的成品主题文件，不再重排")
     ap.add_argument("--no-photo", action="store_true", help="无照片版")
+    ap.add_argument("--pages", default="auto", choices=("auto", "1", "2"), help="页数：1 / 2 / auto")
     ap.add_argument("--note", help="写在预览最前面的一句话，比如按什么挑的这几套")
     ap.add_argument("--open", action="store_true", help="做好后直接用默认浏览器打开")
     a = ap.parse_args()
-    build(a.content, a.only.split(",") if a.only else None, a.out, a.reuse, a.no_photo, a.note, a.open)
+    build(a.content, a.only.split(",") if a.only else None, a.out, a.reuse, a.no_photo, a.note, a.open, a.pages)
 
 
 if __name__ == "__main__":

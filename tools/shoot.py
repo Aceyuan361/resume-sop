@@ -17,7 +17,32 @@ from pathlib import Path
 
 from PIL import Image
 
-CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+def _find_chrome():
+    """跨平台自动寻找 Chrome / Edge / Chromium，优先使用环境变量 RESUME_CHROME。"""
+    env = os.environ.get("RESUME_CHROME")
+    if env and os.path.isfile(env):
+        return env
+    candidates = [
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"),
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+        "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    ]
+    for p in candidates:
+        if p and os.path.isfile(p):
+            return p
+    for name in ("google-chrome", "chromium", "chromium-browser", "chrome", "msedge"):
+        found = shutil.which(name)
+        if found:
+            return found
+    raise SystemExit("未找到 Chrome 或 Edge 浏览器。请安装 Chrome/Edge，或设置环境变量 RESUME_CHROME 指向浏览器可执行文件。")
+
+
+CHROME = _find_chrome()
 PX_W, PX_H = 794, 1123  # A4 @ 96dpi
 BASE_FLAGS = ["--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run"]
 
@@ -79,15 +104,16 @@ def shoot(path, prefix, pages=2, scale=2, profile=None):
     return outs
 
 
-def render_set(jobs, workers=4):
-    """并发渲染一批页面。jobs 是 [(html 路径, 输出前缀), ...]，返回 {输出前缀: [每页 PNG 路径]}。"""
+def render_set(jobs, workers=4, pages=2):
+    """并发渲染一批页面。jobs 是 [(html 路径, 输出前缀), ...] 或 [(html 路径, 输出前缀, 页数), ...]，返回 {输出前缀: [每页 PNG 路径]}。"""
     seq = itertools.count()
 
     def one(job):
-        path, prefix = job
+        path, prefix = job[0], job[1]
+        n = job[2] if len(job) > 2 else pages
         prof = os.path.join(tempfile.gettempdir(), "resume-sop-chrome-%d" % next(seq))
         try:
-            return prefix, shoot(path, prefix, 2, 2, prof)
+            return prefix, shoot(path, prefix, n, 2, prof)
         finally:
             shutil.rmtree(prof, ignore_errors=True)
 

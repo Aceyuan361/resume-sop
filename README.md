@@ -12,8 +12,8 @@
 
 一个可直接开源的简历制作 skill，两部分：
 
-1. **主题引擎**（`tools/`）：简历内容 × 主题配方 → 单文件 HTML → PDF。32 套主题 = 10 种构图 × 11 种风格，按 13 类人群分好类；每套自动量尺、逐页自适应密度、校验对比度。
-2. **生产 SOP**（`SKILL.md` + `references/`）：六步工序（分诊 → 定靶 → 备料 → 重写 → 去 AI 味 → 选主题产出）+ 红蓝对抗质检（HR 六秒 / ATS 机器 / AI 味侦探 / 视觉密采），附带 AI 味特征清单与逐段话术。
+1. **主题引擎**（`tools/`）：简历内容 × 主题配方 → 单文件 HTML → PDF。32 套主题 = 10 种构图 × 11 种风格，按 13 类人群分好类；**支持 1 页版（应届/5 年内）与 2 页版（资深）**，全行业通用（动态章节标题、非技术模块自动优雅隐藏），自动适配 Windows Chrome/Edge 与 macOS/Linux 浏览器。
+2. **生产 SOP**（`SKILL.md` + `references/`）：**v5.0 面向普通人「3 轮一遍出成品」**（4 类场景自动分流 → 一次高效补料 → 试衣间挑选直接出 PDF），红蓝对抗质检（HR 六秒 / ATS 机器 / 零编造对账 / 视觉看图验收）在后台自动跑完，交付时附清爽的《出厂体检卡》。
 
 **内置演示内容为虚构人物"苏晚晴"**（AI 生成证件照），所有公司、学校、数字均为演示用假数据。换你自己的数据只需要改一个文件。
 
@@ -37,12 +37,12 @@ python tools/export_pdfs.py                       # 导出 32 份 PDF 并栅格�
 python tools/build_themes.py --shoot              # 重出全部逐页截图。改过引擎里的样式要跑：默认构建不重出截图
 python tools/build_themes.py --sheet p1           # 用截图重拼第 1 页验收墙（第 2 页是 --sheet p2）
 
-# 用自己的简历：试衣间 + 成品
-python tools/build_gallery.py --content 我的简历.py --only zhusha,daiqing,zhuqing --out 试衣间.html --open
-python tools/render.py --content 我的简历.py --theme zhusha --out ./我的简历 --pdf
+# 用自己的简历：试衣间 + 成品（应届/5 年内加 --pages 1，无照片加 --no-photo）
+python tools/build_gallery.py --content 我的简历.py --only zhusha,daiqing,zhuqing --pages 1 --out 试衣间.html --open
+python tools/render.py --content 我的简历.py --theme zhusha --pages 1 --out ./我的简历 --pdf
 ```
 
-依赖：Python 3.10+、Pillow、PyMuPDF（PDF 核对用）、Chrome（无头渲染）。字体与图标已内嵌（`assets/`），离线可用。
+依赖：Python 3.10+、Pillow、Chrome 或 Windows 自带 Edge（自动检测，无需手动配路径）。字体与图标已内嵌（`assets/`），离线可用。
 
 ## 换成你的数据
 

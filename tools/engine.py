@@ -133,6 +133,7 @@ def resolve(t):
     v["card-bg"], v["card-bd"], v["pill"] = cb, bd, pill
     v["card-sh"] = sh.replace("PRI18", rgba(pri, .18)).replace("PRI16", rgba(pri, .16))
     v["chip-bg"], v["chip-bd"], v["r-chip"] = CHIPS[t.get("chip", "pill")]
+    v["chip-ink"] = "var(--pri-ink)" if t.get("chip") == "tag" else "var(--ink)"
     v["r-card"] = "6mm" if t.get("card") == "sticker" else RADII[t.get("radius", "soft")]
     th["_v"] = v
     th["_contrast"] = (contrast(pink, pri), contrast(aink, acc))
@@ -253,37 +254,80 @@ def chip(it):
     return '<span class="chip">%s</span>' % E(it)
 
 
+def _sec_title(c, key, default):
+    """允许求职者自定义章节标题（如把项目改为「核心业绩」「校园经历」），未填则用通用默认词。"""
+    custom = c.get("section_titles", {})
+    return c.get(key + "_title") or custom.get(key) or default
+
+
+def _sec_block(c, key, default, th, inner, node=False):
+    """有内容才输出节标题与正文，避免空模块留孤零零的标题。"""
+    if not inner:
+        return ""
+    return sec(_sec_title(c, key, default), key, th, node) + inner
+
+
+def _box_row(items, default_cls="duo"):
+    """只把非空块包进 .box；全部为空则不输出，避免出现空边框格子。"""
+    alive = [x for x in items if x]
+    if not alive:
+        return ""
+    cls = {1: "solo", 2: "duo", 3: "trio"}.get(len(alive), default_cls)
+    return '<div class="%s">%s</div>' % (cls, "".join('<div class="box">%s</div>' % x for x in alive))
+
+
 def chips(items):
+    if not items:
+        return ""
     return '<div class="chips">%s</div>' % "".join(chip(i) for i in items)
 
 
 def skills_html(c):
-    return "".join('<div class="grp"><div class="grp-h">%s%s</div>%s</div>' % (icon(ic), E(name), chips(items))
-                   for name, ic, items in c["skills"])
+    sk = c.get("skills") or []
+    if not sk:
+        return ""
+    out = []
+    for item in sk:
+        if isinstance(item, (tuple, list)) and len(item) == 3:
+            name, ic, items = item
+        elif isinstance(item, (tuple, list)) and len(item) == 2:
+            name, items = item
+            ic = ""
+        else:
+            continue
+        out.append('<div class="grp"><div class="grp-h">%s%s</div>%s</div>' % (
+            icon(ic) if ic else "", E(name), chips(items)))
+    return "".join(out)
 
 
 def edu_html(c):
+    eds = c.get("education") or []
+    if not eds:
+        return ""
     return '<div class="edu">%s</div>' % "".join(
         '<div class="edu-i"><div class="edu-s">%s</div><div class="edu-d">%s</div>'
-        '<div class="edu-y">%s</div></div>' % (E(s), E(d), E(y)) for s, d, y in c["education"])
+        '<div class="edu-y">%s</div></div>' % (E(s), E(d), E(y)) for s, d, y in eds)
 
 
 def contact_html(c):
-    return "".join('<li>%s<span>%s</span></li>' % (glyph(ic), E(txt)) for ic, txt in c["contact"])
+    return "".join('<li>%s<span>%s</span></li>' % (glyph(ic), E(txt)) for ic, txt in (c.get("contact") or []))
 
 
 def cline_html(c):
-    return "".join('<span>%s%s</span>' % (glyph(ic), E(txt)) for ic, txt in c["contact"])
+    return "".join('<span>%s%s</span>' % (glyph(ic), E(txt)) for ic, txt in (c.get("contact") or []))
 
 
 def facts_html(c):
-    return "".join('<li class="fact"><b>%s</b><span>%s</span></li>' % (E(a), E(b or "")) for a, b in c["facts"])
+    return "".join('<li class="fact"><b>%s</b><span>%s</span></li>' % (E(a), E(b or "")) for a, b in (c.get("facts") or []))
 
 
 def facts_inline(c):
     """概况排成一行，中间用间隔点分开：数字类的写"值+说明"，文字类的写"说明+值"。"""
+    fs = c.get("facts") or []
+    if not fs:
+        return ""
     out = []
-    for a, b in c["facts"]:
+    for a, b in fs:
         num = re.match(r"^[\d.]+(?:[–\-~]\d+)?[A-Za-z%]*$", str(a)) is not None
         out.append('<span>%s</span>' % (('<b>%s</b>%s' % (E(a), E(b or ""))) if num else
                                        ('%s<b>%s</b>' % (E(b or ""), E(a)))))
@@ -300,24 +344,40 @@ def photo_html(c, th, extra=""):
 
 
 def lead_html(c, box=False):
-    inner = "".join("<p>%s</p>" % md(x) for x in c["lead"])
+    ld = c.get("lead") or []
+    if not ld:
+        return ""
+    if isinstance(ld, str):
+        ld = [ld]
+    inner = "".join("<p>%s</p>" % md(x) for x in ld if x)
+    if not inner:
+        return ""
     return '<div class="box leadbox">%s</div>' % inner if box else '<div class="lead">%s</div>' % inner
 
 
 def open_html(c):
-    o = c["open"]
+    """可选模块：开源项目 / 个人作品集 / 获奖证书；非技术用户留空则优雅隐藏。"""
+    o = c.get("open")
+    if not o or not o.get("name"):
+        return ""
+    url_s = E(o.get("url", "")).replace("/", "/<wbr>") if o.get("url") else ""
+    url_html = '<div class="open-u">%s</div>' % url_s if url_s else ""
     return fmt('<div class="open"><div class="open-h"><div class="open-ic">%s</div><div class="open-t">%s</div></div>'
-               '<p class="open-d">%s</p><div class="open-u">%s</div></div>',
-               icon("git-branch"), E(o["name"]), md(o["text"]), E(o.get("url", "")).replace("/", "/<wbr>"))
+               '<p class="open-d">%s</p>%s</div>',
+               icon(o.get("icon", "git-branch")), E(o["name"]), md(o.get("text", "")), url_html)
 
 
 def honest_html(c, pin=False):
-    return '<p class="%s">%s</p>' % ("pin honest" if pin else "honest", md(c.get("honest", "")))
+    h = c.get("honest", "")
+    if not h:
+        return ""
+    return '<p class="%s">%s</p>' % ("pin honest" if pin else "honest", md(h))
 
 
 def slim(c, th, paper=False):
-    return fmt('<header class="hd slim%s"><span class="name-s">%s</span><span class="title-s">工作经历</span>'
-               '<span class="pg">2 / 2</span></header>', " paper" if paper else "", E(c["name"]))
+    return fmt('<header class="hd slim%s"><span class="name-s">%s</span><span class="title-s">%s</span>'
+               '<span class="pg">2 / 2</span></header>',
+               " paper" if paper else "", E(c["name"]), E(_sec_title(c, "jobs", "工作经历")))
 
 
 def lanes_svg(inp, core, outs, th):
@@ -360,52 +420,68 @@ def flowline(inp, core, outs):
 
 
 def project_card(p, th, compact):
-    inp, core, outs = p["flow"]
-    visual = flowline(inp, core, outs) if compact else lanes_svg(inp, core, outs, th)
-    return fmt('<article class="card%s"><div class="card-h"><div class="card-t">%s</div><div class="card-k">%s</div>'
-               '<span class="stamp">%s</span></div>%s<ul class="pts">%s</ul></article>',
-               " narrow" if compact else "", E(p["name"]), E(p["kind"]), E(p["status"]), visual,
-               "".join("<li>%s</li>" % md(x) for x in p["points"]))
+    flow = p.get("flow")
+    if flow and len(flow) == 3 and flow[2]:
+        inp, core, outs = flow
+        visual = flowline(inp, core, outs) if compact else lanes_svg(inp, core, outs, th)
+    else:
+        visual = ""
+    kind_html = '<div class="card-k">%s</div>' % E(p["kind"]) if p.get("kind") else ""
+    status_html = '<span class="stamp">%s</span>' % E(p["status"]) if p.get("status") else ""
+    return fmt('<article class="card%s"><div class="card-h"><div class="card-t">%s</div>%s%s</div>%s<ul class="pts">%s</ul></article>',
+               " narrow" if compact else "", E(p["name"]), kind_html, status_html, visual,
+               "".join("<li>%s</li>" % md(x) for x in (p.get("points") or [])))
 
 
 def projects(th, mode):
     """grid = 2×2 紧凑卡；stack = 通栏大流程图卡；rows = 时间轴行（无卡片外框）。"""
-    body = "".join(project_card(p, th, mode != "stack") for p in th["_c"]["projects"])
+    ps = th["_c"].get("projects") or []
+    if not ps:
+        return ""
+    body = "".join(project_card(p, th, mode != "stack") for p in ps)
     return {"grid": '<div class="grid2">%s</div>', "stack": '<div class="stack">%s</div>',
             "rows": '<div class="rows">%s</div>'}[mode] % body
 
 
 def figs_html(f):
-    m = f["max"]
+    if not f or not f.get("rows"):
+        return ""
+    m = f.get("max") or 100
     rows = "".join('<div class="fig"><div class="fig-l">%s</div><div class="fig-tr">'
                    '<div class="fig-f" style="width:%d%%"></div></div><div class="fig-v">%s</div></div>'
-                   % (E(l), round(v / float(m) * 100), E(val)) for l, v, val in f["rows"])
-    return '<div class="figs"><div class="figs-t">%s</div>%s</div>' % (E(f["title"]), rows)
+                   % (E(l), min(100, round(v / float(m) * 100)), E(val)) for l, v, val in f["rows"])
+    return '<div class="figs"><div class="figs-t">%s</div>%s</div>' % (E(f.get("title", "关键成果")), rows)
 
 
 def _job(j, c, fig=False, mini=False):
     intro = '<p class="job-i">%s</p>' % md(j["intro"]) if j.get("intro") and not mini else ""
+    f_html = figs_html(c.get("figs")) if (fig and j.get("figs") and c.get("figs")) else ""
     return fmt('<div class="job%s"><div class="job-h"><div class="job-n"><span class="job-c">%s</span>'
                '<span class="job-r">%s</span></div><span class="job-y">%s</span></div>%s<ul class="pts">%s</ul>%s</div>',
-               " mini" if mini else "", E(j["company"]), E(j["role"]), E(j["period"]), intro,
-               "".join("<li>%s</li>" % md(x) for x in j["points"]),
-               figs_html(c["figs"]) if fig and j.get("figs") else "")
+               " mini" if mini else "", E(j["company"]), E(j.get("role", "")), E(j.get("period", "")), intro,
+               "".join("<li>%s</li>" % md(x) for x in (j.get("points") or [])), f_html)
 
 
 def jobs_html(c, figs=True, tail=False):
-    """tail=True 时，条形图与后几段经历并排，省出竖向空间。"""
-    js = c["jobs"]
-    out = [_job(js[0], c, figs and not tail)]
-    if tail:
+    """tail=True 时，条形图与后几段经历并排，省出竖向空间；无条形图或经历少时优雅降级。"""
+    js = c.get("jobs") or []
+    if not js:
+        return ""
+    has_figs = bool(figs and c.get("figs") and c["figs"].get("rows"))
+    if tail and has_figs and len(js) > 1:
+        out = [_job(js[0], c, False)]
         out.append('<div class="jtail"><div>%s</div><div>%s</div></div>' % (
             figs_html(c["figs"]), "".join(_job(j, c, mini=True) for j in js[1:])))
-    else:
-        out += [_job(j, c) for j in js[1:]]
+        return "".join(out)
+    out = [_job(js[0], c, has_figs)]
+    out += [_job(j, c) for j in js[1:]]
     return "".join(out)
 
 
 def career_svg(l, mini=False):
-    """职业路径：按年份铺开的几条并行阶段，最新一条用强调色。mini 版给窄栏用。"""
+    """职业路径：按年份铺开的几条并行阶段，最新一条用强调色。mini 版给窄栏用；留空则隐藏。"""
+    if not l or not l.get("rows"):
+        return ""
     rows = l["rows"]
     n = len(rows)
     y0, y1 = l["from"], l["to"] + 1
@@ -414,7 +490,7 @@ def career_svg(l, mini=False):
     else:
         top, rh, W, x0, x1, f_lab, f_year, step = 20, 17, 520, 118, 514, 10.5, 9.5, 1
     H = top + n * rh + 14
-    X = lambda v: x0 + (v - y0) / float(y1 - y0) * (x1 - x0)
+    X = lambda v: x0 + (v - y0) / float(max(1, y1 - y0)) * (x1 - x0)
     s = ['<svg class="dg lanes%s" viewBox="0 0 %d %d" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' % (" mini" if mini else "", W, H)]
     for y in range(l["from"], l["to"] + 1, step):
         s.append('<path d="M%g 8V%g" stroke="var(--line)" stroke-width="1" fill="none"/>' % (X(y), H - 12))
@@ -447,19 +523,20 @@ def banner_pages(c, th):
     """横幅：整幅主题色横幅，名字在左、彩色照片在右并探出横幅下沿。"""
     cls, nm = "L-banner " + th["decor_cls"], name_size(c, 20, 96)
     wave = WAVETAIL if "wave" in th.get("decor", ()) else ""
+    ext = (_sec_block(c, "extras", "其他", th, chips(c.get("extras", []))) + honest_html(c))
+    p1_boxes = _box_row([open_html(c), _sec_block(c, "edu", "教育经历", th, edu_html(c)), ext], "trio")
     p1 = fmt('<section class="page %s" style="--name:%s"><header class="hd"><div class="hd-tx"><h1 class="name">%s</h1>'
              '<p class="title">%s</p><p class="tagline">%s</p></div>%s%s</header><ul class="crow">%s%s</ul>'
-             '<main class="col body">%s%s%s<div class="trio"><div class="box">%s</div><div class="box">%s%s</div>'
-             '<div class="box">%s%s%s</div></div></main></section>',
-             cls, nm, E(c["name"]), E(c["title"]), E(c["tagline"]), photo_html(c, th, "hang"), wave,
-             contact_html(c), facts_html(c), lead_html(c), sec("AI 落地项目", "projects", th), projects(th, "grid"),
-             open_html(c), sec("教育经历", "edu", th), edu_html(c),
-             sec("其他", "extras", th), chips(c.get("extras", [])), honest_html(c))
-    p2 = fmt('<section class="page %s p2">%s<div class="cols"><div class="col c-a">%s%s%s%s%s</div>'
-             '<div class="col c-b">%s%s</div></div></section>',
-             cls, slim(c, th), sec("职业路径", "career", th), career_svg(c["lanes"], True),
-             sec("专业技能", "skills", th), skills_html(c), honest_html(c, True),
-             sec("工作经历", "jobs", th), jobs_html(c))
+             '<main class="col body">%s%s%s</main></section>',
+             cls, nm, E(c["name"]), E(c.get("title", "")), E(c.get("tagline", "")), photo_html(c, th, "hang"), wave,
+             contact_html(c), facts_html(c), lead_html(c),
+             _sec_block(c, "projects", "项目经历", th, projects(th, "grid")), p1_boxes)
+    p2 = fmt('<section class="page %s p2">%s<div class="cols"><div class="col c-a">%s%s%s</div>'
+             '<div class="col c-b">%s</div></div></section>',
+             cls, slim(c, th),
+             _sec_block(c, "career", "职业路径", th, career_svg(c.get("lanes"), True)),
+             _sec_block(c, "skills", "专业技能", th, skills_html(c)), honest_html(c, True),
+             _sec_block(c, "jobs", "工作经历", th, jobs_html(c)))
     return (p1, p2)
 
 
@@ -468,37 +545,44 @@ def side_pages(c, th):
     cls = "L-side " + th["decor_cls"] + (" side-r" if th.get("side") == "right" else "")
     nm = name_size(c, 17, 46)
     ph = photo_html(c, th)
-    idblk = ('<div class="id">%s<ul class="facts">%s</ul></div>' % (ph, facts_html(c))) if ph else ""
-    facts_tail = "" if ph else '<ul class="facts">%s</ul>' % facts_html(c)
+    fh = facts_html(c)
+    idblk = ('<div class="id">%s%s</div>' % (ph, '<ul class="facts">%s</ul>' % fh if fh else "")) if ph else ""
+    facts_tail = "" if ph or not fh else '<ul class="facts">%s</ul>' % fh
     p1 = fmt('<section class="page %s" style="--name:%s"><aside class="col side">%s'
              '<h1 class="name">%s</h1><p class="title">%s</p><p class="tagline">%s</p><ul class="contact">%s</ul>%s'
-             '%s%s%s%s%s%s</aside><main class="col main">%s%s</main></section>',
-             cls, nm, idblk, E(c["name"]), E(c["title"]), E(c["tagline"]), contact_html(c), facts_tail,
-             sec("简介", "profile", th), lead_html(c), open_html(c), sec("教育经历", "edu", th), edu_html(c),
-             honest_html(c, True), sec("AI 落地项目", "projects", th), projects(th, "stack"))
-    p2 = fmt('<section class="page %s" style="--name:%s"><aside class="col side">%s%s%s%s%s%s</aside>'
-             '<main class="col main">%s%s%s</main></section>',
-             cls, nm, sec("职业路径", "career", th), career_svg(c["lanes"], True), sec("专业技能", "skills", th),
-             skills_html(c), sec("其他", "extras", th) + chips(c.get("extras", [])), honest_html(c, True),
-             sec("工作经历", "jobs", th), jobs_html(c), "")
+             '%s%s%s%s</aside><main class="col main">%s</main></section>',
+             cls, nm, idblk, E(c["name"]), E(c.get("title", "")), E(c.get("tagline", "")), contact_html(c), facts_tail,
+             _sec_block(c, "profile", "简介", th, lead_html(c)), open_html(c),
+             _sec_block(c, "edu", "教育经历", th, edu_html(c)), honest_html(c, True),
+             _sec_block(c, "projects", "项目经历", th, projects(th, "stack")))
+    p2 = fmt('<section class="page %s" style="--name:%s"><aside class="col side">%s%s%s%s</aside>'
+             '<main class="col main">%s</main></section>',
+             cls, nm,
+             _sec_block(c, "career", "职业路径", th, career_svg(c.get("lanes"), True)),
+             _sec_block(c, "skills", "专业技能", th, skills_html(c)),
+             _sec_block(c, "extras", "其他", th, chips(c.get("extras", []))), honest_html(c, True),
+             _sec_block(c, "jobs", "工作经历", th, jobs_html(c)))
     return (p1, p2)
 
 
 def card_pages(c, th):
     """名片：左栏一张悬浮的个人名片（大照片、名字、联系方式），右栏放项目。"""
     cls, nm = "L-card " + th["decor_cls"], name_size(c, 15, 60)
+    fh = facts_html(c)
     p1 = fmt('<section class="page %s" style="--name:%s"><div class="cols c-card"><aside class="col c-a">'
              '<div class="pcard">%s<h1 class="name">%s</h1><p class="title">%s</p><p class="tagline">%s</p>'
-             '<ul class="contact">%s</ul><ul class="facts">%s</ul></div>%s%s%s%s</aside>'
-             '<main class="col c-b">%s%s%s</main></div></section>',
-             cls, nm, photo_html(c, th), E(c["name"]), E(c["title"]), E(c["tagline"]), contact_html(c), facts_html(c),
-             sec("教育经历", "edu", th), edu_html(c), open_html(c), honest_html(c, True),
-             lead_html(c), sec("AI 落地项目", "projects", th), projects(th, "stack"))
-    p2 = fmt('<section class="page %s p2" style="--name:%s">%s<div class="cols c-card"><aside class="col c-a">%s%s%s%s%s</aside>'
+             '<ul class="contact">%s</ul>%s</div>%s%s%s</aside>'
              '<main class="col c-b">%s%s</main></div></section>',
-             cls, nm, slim(c, th, paper=True), sec("职业路径", "career", th), career_svg(c["lanes"], True),
-             sec("专业技能", "skills", th), skills_html(c), honest_html(c, True),
-             sec("工作经历", "jobs", th), jobs_html(c))
+             cls, nm, photo_html(c, th), E(c["name"]), E(c.get("title", "")), E(c.get("tagline", "")),
+             contact_html(c), ('<ul class="facts">%s</ul>' % fh if fh else ""),
+             _sec_block(c, "edu", "教育经历", th, edu_html(c)), open_html(c), honest_html(c, True),
+             lead_html(c), _sec_block(c, "projects", "项目经历", th, projects(th, "stack")))
+    p2 = fmt('<section class="page %s p2" style="--name:%s">%s<div class="cols c-card"><aside class="col c-a">%s%s%s</aside>'
+             '<main class="col c-b">%s</main></div></section>',
+             cls, nm, slim(c, th, paper=True),
+             _sec_block(c, "career", "职业路径", th, career_svg(c.get("lanes"), True)),
+             _sec_block(c, "skills", "专业技能", th, skills_html(c)), honest_html(c, True),
+             _sec_block(c, "jobs", "工作经历", th, jobs_html(c)))
     return (p1, p2)
 
 
@@ -506,18 +590,20 @@ def center_pages(c, th):
     """居中：圆形照片与彩色大名字居中，单栏正文，适合优雅、正式的风格。"""
     cls, nm = "L-center " + th["decor_cls"], name_size(c, 16, 120)
     seal = '<p class="sealmark">%s</p>' % E(th["seal"]) if th.get("seal") else ""
+    p1_boxes = _box_row([open_html(c), _sec_block(c, "edu", "教育经历", th, edu_html(c))], "duo")
+    sk = skills_html(c)
     p1 = fmt('<section class="page %s p3" style="--name:%s"><header class="chead">%s%s<h1 class="name">%s</h1>'
              '<p class="title">%s</p><p class="tagline">%s</p><p class="cline">%s</p></header><div class="drule"></div>'
-             '<main class="col body">%s%s%s<div class="duo"><div class="box">%s</div><div class="box">%s%s</div></div>'
-             '</main></section>',
-             cls, nm, photo_html(c, th), seal, E(c["name"]), E(c["title"]), E(c["tagline"]), cline_html(c),
-             lead_html(c), sec("AI 落地项目", "projects", th), projects(th, "grid"),
-             open_html(c), sec("教育经历", "edu", th), edu_html(c))
+             '<main class="col body">%s%s%s</main></section>',
+             cls, nm, photo_html(c, th), seal, E(c["name"]), E(c.get("title", "")), E(c.get("tagline", "")), cline_html(c),
+             lead_html(c), _sec_block(c, "projects", "项目经历", th, projects(th, "grid")), p1_boxes)
     p2 = fmt('<section class="page %s p2 p3" style="--name:%s"><header class="chead slim"><span class="name-s">%s</span>'
-             '<span class="title-s">工作经历 · 技能 · 教育</span></header><div class="drule"></div>'
-             '<main class="col body">%s%s%s<div class="skills-cols4">%s</div>%s</main></section>',
-             cls, nm, E(c["name"]), sec("工作经历", "jobs", th), jobs_html(c, tail=True),
-             sec("专业技能", "skills", th), skills_html(c), honest_html(c))
+             '<span class="title-s">%s · %s</span></header><div class="drule"></div>'
+             '<main class="col body">%s%s%s</main></section>',
+             cls, nm, E(c["name"]), E(_sec_title(c, "jobs", "工作经历")), E(_sec_title(c, "skills", "专业技能")),
+             _sec_block(c, "jobs", "工作经历", th, jobs_html(c, tail=True)),
+             _sec_block(c, "skills", "专业技能", th, '<div class="skills-cols4">%s</div>' % sk if sk else ""),
+             honest_html(c))
     return (p1, p2)
 
 
@@ -526,31 +612,40 @@ def block_pages(c, th):
     cls, nm = "L-block " + th["decor_cls"], name_size(c, 15, 84)
     p1 = fmt('<section class="page %s" style="--name:%s"><header class="bhead">%s<div class="nblock">'
              '<h1 class="name">%s</h1><p class="nsub">%s</p></div><ul class="contact">%s</ul></header>'
-             '<div class="cols2"><div class="col c-l">%s%s</div><div class="col c-r">%s%s%s</div></div></section>',
-             cls, nm, photo_html(c, th), E(c["name"]), E(c["title"]), contact_html(c),
-             sec("AI 落地项目", "projects", th), projects(th, "stack"),
-             lead_html(c, True), sec("专业技能", "skills", th), skills_html(c))
-    p2 = fmt('<section class="page %s p2" style="--name:%s">%s<div class="cols2 wide"><div class="col c-l">%s%s</div>'
-             '<div class="col c-r">%s%s<div class="box">%s</div>%s%s%s%s</div></div></section>',
-             cls, nm, slim(c, th, paper=True), sec("工作经历", "jobs", th), jobs_html(c, figs=False),
-             sec("职业路径", "career", th), career_svg(c["lanes"], True), figs_html(c["figs"]), open_html(c),
-             sec("教育经历", "edu", th), edu_html(c), honest_html(c, True))
+             '<div class="cols2"><div class="col c-l">%s</div><div class="col c-r">%s%s</div></div></section>',
+             cls, nm, photo_html(c, th), E(c["name"]), E(c.get("title", "")), contact_html(c),
+             _sec_block(c, "projects", "项目经历", th, projects(th, "stack")),
+             lead_html(c, True), _sec_block(c, "skills", "专业技能", th, skills_html(c)))
+    fg = figs_html(c.get("figs"))
+    p2 = fmt('<section class="page %s p2" style="--name:%s">%s<div class="cols2 wide"><div class="col c-l">%s</div>'
+             '<div class="col c-r">%s%s%s%s%s</div></div></section>',
+             cls, nm, slim(c, th, paper=True),
+             _sec_block(c, "jobs", "工作经历", th, jobs_html(c, figs=False)),
+             _sec_block(c, "career", "职业路径", th, career_svg(c.get("lanes"), True)),
+             ('<div class="box">%s</div>' % fg if fg else ""), open_html(c),
+             _sec_block(c, "edu", "教育经历", th, edu_html(c)), honest_html(c, True))
     return (p1, p2)
 
 
 def time_pages(c, th):
     """时间轴：顶部短色带，正文左侧一条时间轴带节点。"""
     cls, nm = "L-time " + th["decor_cls"], name_size(c, 15, 76)
+    sub = " · ".join(x for x in (c.get("title", ""), c.get("tagline", "")) if x)
+    oh = open_html(c)
+    sk = skills_html(c)
+    ed = edu_html(c)
     p1 = fmt('<section class="page %s" style="--name:%s"><header class="tband">%s<div class="tband-tx">'
-             '<h1 class="name">%s</h1><p class="title">%s · %s</p></div><ul class="crow inband">%s%s</ul></header>'
-             '<main class="col body"><div class="tl">%s%s%s%s</div></main></section>',
-             cls, nm, photo_html(c, th), E(c["name"]), E(c["title"]), E(c["tagline"]), contact_html(c), facts_html(c),
-             lead_html(c), sec("AI 落地项目", "projects", th, True), projects(th, "rows"),
-             '<div class="node">%s</div>' % open_html(c))
-    p2 = fmt('<section class="page %s p2" style="--name:%s">%s<main class="col body"><div class="tl">%s%s%s%s%s%s%s</div></main></section>',
-             cls, nm, slim(c, th), sec("工作经历", "jobs", th, True), jobs_html(c, tail=True),
-             sec("专业技能", "skills", th, True), '<div class="skills-cols4">%s</div>' % skills_html(c),
-             sec("教育经历", "edu", th, True), '<div class="edu-duo">%s</div>' % edu_html(c), honest_html(c))
+             '<h1 class="name">%s</h1><p class="title">%s</p></div><ul class="crow inband">%s%s</ul></header>'
+             '<main class="col body"><div class="tl">%s%s%s</div></main></section>',
+             cls, nm, photo_html(c, th), E(c["name"]), E(sub), contact_html(c), facts_html(c),
+             lead_html(c), _sec_block(c, "projects", "项目经历", th, projects(th, "rows"), True),
+             ('<div class="node">%s</div>' % oh if oh else ""))
+    p2 = fmt('<section class="page %s p2" style="--name:%s">%s<main class="col body"><div class="tl">%s%s%s%s</div></main></section>',
+             cls, nm, slim(c, th),
+             _sec_block(c, "jobs", "工作经历", th, jobs_html(c, tail=True), True),
+             _sec_block(c, "skills", "专业技能", th, '<div class="skills-cols4">%s</div>' % sk if sk else "", True),
+             _sec_block(c, "edu", "教育经历", th, '<div class="edu-duo">%s</div>' % ed if ed else "", True),
+             honest_html(c))
     return (p1, p2)
 
 
@@ -559,36 +654,41 @@ def vert_pages(c, th):
     cls = "L-vert " + th["decor_cls"]
     seal = c.get("seal") or c["name"][-1]
     strip = fmt('<aside class="vstrip"><div class="vname">%s</div><div class="vtag">%s</div>'
-                '<div class="seal">%s</div></aside>', E(c["name"]), E(c["tagline"]), E(seal))
+                '<div class="seal">%s</div></aside>', E(c["name"]), E(c.get("tagline", "")), E(seal))
+    p1_boxes = _box_row([open_html(c), _sec_block(c, "edu", "教育经历", th, edu_html(c))], "duo")
+    sk = skills_html(c)
     p1 = fmt('<section class="page %s"><main class="col body"><div class="idrow">%s<div><p class="title">%s</p>'
-             '<p class="tagline">%s</p></div><ul class="crow inrow">%s%s</ul></div>%s%s%s<div class="duo">'
-             '<div class="box">%s</div><div class="box">%s%s</div></div></main>%s</section>',
-             cls, photo_html(c, th), E(c["title"]), E(c["tagline"]), contact_html(c), facts_html(c),
-             lead_html(c), sec("AI 落地项目", "projects", th), projects(th, "grid"),
-             open_html(c), sec("教育经历", "edu", th), edu_html(c), strip)
-    p2 = fmt('<section class="page %s"><main class="col body">%s%s%s%s<div class="skills-cols4">%s</div>%s</main>%s</section>',
-             cls, sec("工作经历", "jobs", th), jobs_html(c, tail=True), sec("专业技能", "skills", th),
-             "", skills_html(c), honest_html(c), strip)
+             '<p class="tagline">%s</p></div><ul class="crow inrow">%s%s</ul></div>%s%s%s</main>%s</section>',
+             cls, photo_html(c, th), E(c.get("title", "")), E(c.get("tagline", "")), contact_html(c), facts_html(c),
+             lead_html(c), _sec_block(c, "projects", "项目经历", th, projects(th, "grid")), p1_boxes, strip)
+    p2 = fmt('<section class="page %s"><main class="col body">%s%s%s</main>%s</section>',
+             cls, _sec_block(c, "jobs", "工作经历", th, jobs_html(c, tail=True)),
+             _sec_block(c, "skills", "专业技能", th, '<div class="skills-cols4">%s</div>' % sk if sk else ""),
+             honest_html(c), strip)
     return (p1, p2)
 
 
 def stick_pages(c, th):
     """贴纸：照片做成不规则贴纸，名字写在一条斜贴的胶带上，活泼风格。"""
     cls, nm = "L-stick " + th["decor_cls"], name_size(c, 14, 76)
+    sub = " · ".join(x for x in (c.get("title", ""), c.get("tagline", "")) if x)
+    ld_in = " ".join(md(x) for x in (c.get("lead") or []) if x)
+    ext = (_sec_block(c, "extras", "其他", th, chips(c.get("extras", []))) + honest_html(c))
+    p1_boxes = _box_row([open_html(c), _sec_block(c, "edu", "教育经历", th, edu_html(c)), ext], "trio")
     p1 = fmt('<section class="page %s" style="--name:%s"><header class="shead">%s<div class="s-tx">'
-             '<span class="tape">%s</span><p class="title">%s · %s</p><p class="lead-in">%s</p></div></header>'
-             '<ul class="crow pills">%s%s</ul>%s<main class="col body">%s%s<div class="trio">'
-             '<div class="box">%s</div><div class="box">%s%s</div><div class="box">%s%s%s</div></div></main></section>',
-             cls, nm, photo_html(c, th), E(c["name"]), E(c["title"]), E(c["tagline"]),
-             " ".join(md(x) for x in c["lead"]), contact_html(c), facts_html(c), WAVELINE,
-             sec("AI 落地项目", "projects", th), projects(th, "grid"),
-             open_html(c), sec("教育经历", "edu", th), edu_html(c),
-             sec("其他", "extras", th), chips(c.get("extras", [])), honest_html(c))
+             '<span class="tape">%s</span><p class="title">%s</p>%s</div></header>'
+             '<ul class="crow pills">%s%s</ul>%s<main class="col body">%s%s</main></section>',
+             cls, nm, photo_html(c, th), E(c["name"]), E(sub),
+             ('<p class="lead-in">%s</p>' % ld_in if ld_in else ""),
+             contact_html(c), facts_html(c), WAVELINE,
+             _sec_block(c, "projects", "项目经历", th, projects(th, "grid")), p1_boxes)
     p2 = fmt('<section class="page %s p2 p3" style="--name:%s"><header class="shead slim"><span class="tape">%s</span>'
-             '<span class="title-s">工作经历</span><span class="pg">2 / 2</span></header>%s<div class="cols">'
-             '<div class="col c-a">%s%s%s%s</div><div class="col c-b">%s%s</div></div></section>',
-             cls, nm, E(c["name"]), WAVELINE, sec("职业路径", "career", th), career_svg(c["lanes"], True),
-             sec("专业技能", "skills", th), skills_html(c), sec("工作经历", "jobs", th), jobs_html(c))
+             '<span class="title-s">%s</span><span class="pg">2 / 2</span></header>%s<div class="cols">'
+             '<div class="col c-a">%s%s</div><div class="col c-b">%s</div></div></section>',
+             cls, nm, E(c["name"]), E(_sec_title(c, "jobs", "工作经历")), WAVELINE,
+             _sec_block(c, "career", "职业路径", th, career_svg(c.get("lanes"), True)),
+             _sec_block(c, "skills", "专业技能", th, skills_html(c)),
+             _sec_block(c, "jobs", "工作经历", th, jobs_html(c)))
     return (p1, p2)
 
 
@@ -597,68 +697,238 @@ def align_pages(c, th):
     center=True 时改成居中的公文式表头（红头 + 双线），mast 是红头那一行字。"""
     cls, nm = "L-align " + th["decor_cls"] + (" a-center" if th.get("center") else ""), name_size(c, 15, 84)
     mast = '<p class="amast">%s</p>' % E(th["mast"]) if th.get("mast") else ""
+    p1_boxes = _box_row([open_html(c), _sec_block(c, "edu", "教育经历", th, edu_html(c))], "duo")
     p1 = fmt('<section class="page %s p3" style="--name:%s"><header class="ahead">%s%s'
              '<div class="a-tx"><h1 class="name">%s</h1><p class="title">%s</p><p class="tagline">%s</p>%s</div>'
              '<ul class="contact">%s</ul></header><div class="arule"></div>'
-             '<main class="col body">%s%s%s<div class="duo"><div class="box">%s</div><div class="box">%s%s</div></div>'
-             '</main></section>',
-             cls, nm, mast, photo_html(c, th), E(c["name"]), E(c["title"]), E(c["tagline"]), facts_inline(c),
-             contact_html(c),
-             lead_html(c), sec("AI 落地项目", "projects", th), projects(th, "rows"),
-             open_html(c), sec("教育经历", "edu", th), edu_html(c))
+             '<main class="col body">%s%s%s</main></section>',
+             cls, nm, mast, photo_html(c, th), E(c["name"]), E(c.get("title", "")), E(c.get("tagline", "")),
+             facts_inline(c), contact_html(c), lead_html(c),
+             _sec_block(c, "projects", "项目经历", th, projects(th, "rows")), p1_boxes)
     p2 = fmt('<section class="page %s p3" style="--name:%s">%s<div class="arule slim"></div>'
-             '<div class="cols"><div class="col c-a">%s%s%s%s%s</div><div class="col c-b">%s%s</div></div></section>',
+             '<div class="cols"><div class="col c-a">%s%s%s</div><div class="col c-b">%s</div></div></section>',
              cls, nm, slim(c, th, paper=True),
-             sec("职业路径", "career", th), career_svg(c["lanes"], True), sec("专业技能", "skills", th),
-             skills_html(c), honest_html(c, True), sec("工作经历", "jobs", th), jobs_html(c))
+             _sec_block(c, "career", "职业路径", th, career_svg(c.get("lanes"), True)),
+             _sec_block(c, "skills", "专业技能", th, skills_html(c)), honest_html(c, True),
+             _sec_block(c, "jobs", "工作经历", th, jobs_html(c)))
     return (p1, p2)
 
 
 def skills_plain(c):
-    return '<div class="elist">%s</div>' % "".join(
-        '<div class="el-g"><div class="el-h">%s</div><p class="el-i">%s</p></div>' % (
-            E(name), E(" / ".join(x if isinstance(x, str) else x[0] for x in items)))
-        for name, _ic, items in c["skills"])
+    sk = c.get("skills") or []
+    if not sk:
+        return ""
+    out = []
+    for item in sk:
+        if isinstance(item, (tuple, list)) and len(item) == 3:
+            name, _ic, items = item
+        elif isinstance(item, (tuple, list)) and len(item) == 2:
+            name, items = item
+        else:
+            continue
+        out.append('<div class="el-g"><div class="el-h">%s</div><p class="el-i">%s</p></div>' % (
+            E(name), E(" / ".join(x if isinstance(x, str) else x[0] for x in items))))
+    return '<div class="elist">%s</div>' % "".join(out)
 
 
 def entries(th):
-    """杂志构图的项目条目：大号编号领头，名称、流程图与要点排在右边。"""
+    """杂志构图的项目条目：大号编号领头，名称、流程图（可选）与要点排在右边。"""
+    ps = th["_c"].get("projects") or []
+    if not ps:
+        return ""
     out = []
-    for i, p in enumerate(th["_c"]["projects"], 1):
-        inp, core, outs = p["flow"]
+    for i, p in enumerate(ps, 1):
+        flow = p.get("flow")
+        fl = flowline(flow[0], flow[1], flow[2]) if (flow and len(flow) == 3 and flow[2]) else ""
+        kind_s = '<span class="ent-k">%s</span>' % E(p["kind"]) if p.get("kind") else ""
+        stat_s = '<span class="ent-s">%s</span>' % E(p["status"]) if p.get("status") else ""
         out.append(fmt('<article class="ent"><div class="ent-no">%s</div><div class="ent-b">'
-                       '<div class="ent-h"><span class="ent-t">%s</span><span class="ent-k">%s</span>'
-                       '<span class="ent-s">%s</span></div>%s<ul class="pts">%s</ul></div></article>',
-                       "%02d" % i, E(p["name"]), E(p["kind"]), E(p["status"]), flowline(inp, core, outs),
-                       "".join("<li>%s</li>" % md(x) for x in p["points"])))
+                       '<div class="ent-h"><span class="ent-t">%s</span>%s%s</div>%s<ul class="pts">%s</ul></div></article>',
+                       "%02d" % i, E(p["name"]), kind_s, stat_s, fl,
+                       "".join("<li>%s</li>" % md(x) for x in (p.get("points") or []))))
     return '<div class="ents">%s</div>' % "".join(out)
+
+
+def _eopen_html(c):
+    o = c.get("open")
+    if not o or not o.get("name"):
+        return ""
+    u = '<div class="eopen-u">%s</div>' % E(o["url"]) if o.get("url") else ""
+    return fmt('<div class="eopen"><div class="eopen-t">%s</div><p class="eopen-d">%s</p>%s</div>',
+               E(o["name"]), md(o.get("text", "")), u)
 
 
 def editorial_pages(c, th):
     """杂志：超大名字当刊头，一条粗墨线，左窄右宽两栏，条目用大号编号领头，没有卡片也没有图标。"""
     cls, nm = "L-edit " + th["decor_cls"], name_size(c, 22, 120)
-    o = c["open"]
-    eopen = fmt('<div class="eopen"><div class="eopen-t">%s</div><p class="eopen-d">%s</p>'
-                '<div class="eopen-u">%s</div></div>', E(o["name"]), md(o["text"]), E(o.get("url", "")))
-    extras = '<p class="e-x">%s</p>' % E("、".join(c.get("extras", [])))
+    eopen = _eopen_html(c)
+    ex_list = c.get("extras") or []
+    extras = '<p class="e-x">%s</p>' % E("、".join(ex_list)) if ex_list else ""
     p1 = fmt('<section class="page %s p3" style="--name:%s"><header class="ehead">'
              '<div class="efolio"><span>%s</span><span>%s</span></div><h1 class="name">%s</h1>'
              '<p class="ekick"><span class="ekick-t">%s</span><span class="ekick-s">%s</span></p></header>'
              '<div class="erule"></div>'
-             '<div class="ecols"><aside class="col e-l">%s<ul class="contact">%s</ul>%s%s%s</aside>'
-             '<main class="col e-r">%s%s%s%s%s%s%s</main></div></section>',
-             cls, nm, "个人简历", "01 / 02", E(c["name"]), E(c["title"]), E(c["tagline"]),
+             '<div class="ecols"><aside class="col e-l">%s<ul class="contact">%s</ul>%s%s</aside>'
+             '<main class="col e-r">%s%s%s%s%s</main></div></section>',
+             cls, nm, "个人简历", "01 / 02", E(c["name"]), E(c.get("title", "")), E(c.get("tagline", "")),
              photo_html(c, th), contact_html(c),
-             sec("专业技能", "skills", th), skills_plain(c), extras,
-             lead_html(c), facts_inline(c), sec("AI 落地项目", "projects", th), entries(th), eopen,
-             sec("教育经历", "edu", th), edu_html(c))
+             _sec_block(c, "skills", "专业技能", th, skills_plain(c)), extras,
+             lead_html(c), facts_inline(c), _sec_block(c, "projects", "项目经历", th, entries(th)), eopen,
+             _sec_block(c, "edu", "教育经历", th, edu_html(c)))
+    p2_tail = ""
+    if extras or honest_html(c):
+        p2_tail = fmt('<div class="ecols2"><div class="col">%s</div><div class="col">%s</div></div>',
+                      _sec_block(c, "extras", "其他", th, extras), honest_html(c))
     p2 = fmt('<section class="page %s p3" style="--name:%s">%s<div class="erule slim"></div>'
-             '<main class="col body">%s%s%s%s<div class="ecols2"><div class="col">%s%s</div>'
-             '<div class="col">%s</div></div></main></section>',
-             cls, nm, slim(c, th, paper=True), sec("工作经历", "jobs", th), jobs_html(c, tail=True),
-             sec("职业路径", "career", th), career_svg(c["lanes"]),
-             sec("其他", "extras", th), extras, honest_html(c))
+             '<main class="col body">%s%s%s</main></section>',
+             cls, nm, slim(c, th, paper=True),
+             _sec_block(c, "jobs", "工作经历", th, jobs_html(c, tail=True)),
+             _sec_block(c, "career", "职业路径", th, career_svg(c.get("lanes"))), p2_tail)
     return (p1, p2)
+
+
+def _one_page_sections(c, th, proj_mode="rows", node=False, include_skills=True, include_edu=True, use_entries=False):
+    """单页模式正文模块拼装：支持应届（教育优先）、在职（工作优先）或自定义顺序 c['order']。"""
+    order = c.get("order") or (
+        ["edu", "jobs", "projects", "skills"] if c.get("audience") == "grad"
+        else ["jobs", "projects", "skills", "edu"]
+    )
+    sk = skills_html(c) if include_skills else ""
+    ed = edu_html(c) if include_edu else ""
+    proj_html = entries(th) if use_entries else projects(th, proj_mode)
+    blocks = {
+        "jobs": _sec_block(c, "jobs", "工作经历", th, jobs_html(c, figs=False), node),
+        "projects": _sec_block(c, "projects", "项目经历", th, proj_html, node),
+        "skills": _sec_block(c, "skills", "专业技能", th, '<div class="skills-cols4">%s</div>' % sk if sk else "", node),
+        "edu": _sec_block(c, "edu", "教育经历", th, '<div class="edu-duo">%s</div>' % ed if ed else "", node),
+    }
+    return "".join(blocks.get(k, "") for k in order)
+
+
+def one_page(c, th):
+    """单页 A4 模式（适配 32 套主题 / 10 种构图）：专为应届生与 1–5 年职场人打造的一页饱满简历。"""
+    lay = th["layout"]
+    if lay == "banner":
+        cls, nm = "L-banner " + th["decor_cls"], name_size(c, 20, 96)
+        wave = WAVETAIL if "wave" in th.get("decor", ()) else ""
+        body = _one_page_sections(c, th, proj_mode="grid")
+        return (fmt('<section class="page %s one-pg" style="--name:%s"><header class="hd"><div class="hd-tx"><h1 class="name">%s</h1>'
+                    '<p class="title">%s</p><p class="tagline">%s</p></div>%s%s</header><ul class="crow">%s%s</ul>'
+                    '<main class="col body">%s%s%s%s</main></section>',
+                    cls, nm, E(c["name"]), E(c.get("title", "")), E(c.get("tagline", "")), photo_html(c, th, "hang"), wave,
+                    contact_html(c), facts_html(c), lead_html(c), body, open_html(c), honest_html(c)),)
+
+    if lay == "side":
+        cls = "L-side " + th["decor_cls"] + (" side-r" if th.get("side") == "right" else "")
+        nm = name_size(c, 17, 46)
+        ph, fh = photo_html(c, th), facts_html(c)
+        idblk = ('<div class="id">%s%s</div>' % (ph, '<ul class="facts">%s</ul>' % fh if fh else "")) if ph else ""
+        facts_tail = "" if ph or not fh else '<ul class="facts">%s</ul>' % fh
+        main = _one_page_sections(c, th, proj_mode="rows", include_skills=False, include_edu=False)
+        return (fmt('<section class="page %s one-pg" style="--name:%s"><aside class="col side">%s'
+                    '<h1 class="name">%s</h1><p class="title">%s</p><p class="tagline">%s</p><ul class="contact">%s</ul>%s'
+                    '%s%s%s%s%s</aside><main class="col main">%s%s</main></section>',
+                    cls, nm, idblk, E(c["name"]), E(c.get("title", "")), E(c.get("tagline", "")), contact_html(c), facts_tail,
+                    _sec_block(c, "edu", "教育经历", th, edu_html(c)),
+                    _sec_block(c, "skills", "专业技能", th, skills_html(c)),
+                    _sec_block(c, "extras", "其他", th, chips(c.get("extras", []))),
+                    open_html(c), honest_html(c, True), lead_html(c), main),)
+
+    if lay == "card":
+        cls, nm = "L-card " + th["decor_cls"], name_size(c, 12, 34)
+        fh = facts_html(c)
+        main = _one_page_sections(c, th, proj_mode="rows", include_skills=False, include_edu=False)
+        return (fmt('<section class="page %s one-pg" style="--name:%s"><div class="cols c-card"><aside class="col c-a">'
+                    '<div class="pcard">%s<h1 class="name">%s</h1><p class="title">%s</p><p class="tagline">%s</p>'
+                    '<ul class="contact">%s</ul>%s</div>%s%s%s%s</aside>'
+                    '<main class="col c-b">%s%s</main></div></section>',
+                    cls, nm, photo_html(c, th), E(c["name"]), E(c.get("title", "")), E(c.get("tagline", "")),
+                    contact_html(c), ('<ul class="facts">%s</ul>' % fh if fh else ""),
+                    _sec_block(c, "edu", "教育经历", th, edu_html(c)),
+                    _sec_block(c, "skills", "专业技能", th, skills_html(c)),
+                    open_html(c), honest_html(c, True), lead_html(c), main),)
+
+    if lay == "center":
+        cls, nm = "L-center " + th["decor_cls"], name_size(c, 16, 120)
+        seal = '<p class="sealmark">%s</p>' % E(th["seal"]) if th.get("seal") else ""
+        body = _one_page_sections(c, th, proj_mode="rows")
+        return (fmt('<section class="page %s p3 one-pg" style="--name:%s"><header class="chead">%s%s<h1 class="name">%s</h1>'
+                    '<p class="title">%s</p><p class="tagline">%s</p><p class="cline">%s</p></header><div class="drule"></div>'
+                    '<main class="col body">%s%s%s%s</main></section>',
+                    cls, nm, photo_html(c, th), seal, E(c["name"]), E(c.get("title", "")), E(c.get("tagline", "")),
+                    cline_html(c), lead_html(c), body, open_html(c), honest_html(c)),)
+
+    if lay == "block":
+        cls, nm = "L-block " + th["decor_cls"], name_size(c, 15, 84)
+        left = _one_page_sections(c, th, proj_mode="rows", include_skills=False, include_edu=False)
+        return (fmt('<section class="page %s one-pg" style="--name:%s"><header class="bhead">%s<div class="nblock">'
+                    '<h1 class="name">%s</h1><p class="nsub">%s</p></div><ul class="contact">%s</ul></header>'
+                    '<div class="cols2"><div class="col c-l">%s</div><div class="col c-r">%s%s%s%s%s</div></div></section>',
+                    cls, nm, photo_html(c, th), E(c["name"]), E(c.get("title", "")), contact_html(c), left,
+                    lead_html(c, True), _sec_block(c, "edu", "教育经历", th, edu_html(c)),
+                    _sec_block(c, "skills", "专业技能", th, skills_html(c)), open_html(c), honest_html(c, True)),)
+
+    if lay == "time":
+        cls, nm = "L-time " + th["decor_cls"], name_size(c, 15, 76)
+        sub = " · ".join(x for x in (c.get("title", ""), c.get("tagline", "")) if x)
+        body = _one_page_sections(c, th, proj_mode="rows", node=True)
+        oh = open_html(c)
+        return (fmt('<section class="page %s one-pg" style="--name:%s"><header class="tband">%s<div class="tband-tx">'
+                    '<h1 class="name">%s</h1><p class="title">%s</p></div><ul class="crow inband">%s%s</ul></header>'
+                    '<main class="col body"><div class="tl">%s%s%s%s</div></main></section>',
+                    cls, nm, photo_html(c, th), E(c["name"]), E(sub), contact_html(c), facts_html(c),
+                    lead_html(c), body, ('<div class="node">%s</div>' % oh if oh else ""), honest_html(c)),)
+
+    if lay == "vert":
+        cls = "L-vert " + th["decor_cls"]
+        seal = c.get("seal") or c["name"][-1]
+        strip = fmt('<aside class="vstrip"><div class="vname">%s</div><div class="vtag">%s</div>'
+                    '<div class="seal">%s</div></aside>', E(c["name"]), E(c.get("tagline", "")), E(seal))
+        body = _one_page_sections(c, th, proj_mode="rows")
+        return (fmt('<section class="page %s one-pg"><main class="col body"><div class="idrow">%s<div><p class="title">%s</p>'
+                    '<p class="tagline">%s</p></div><ul class="crow inrow">%s%s</ul></div>%s%s%s%s</main>%s</section>',
+                    cls, photo_html(c, th), E(c.get("title", "")), E(c.get("tagline", "")), contact_html(c), facts_html(c),
+                    lead_html(c), body, open_html(c), honest_html(c), strip),)
+
+    if lay == "stick":
+        cls, nm = "L-stick " + th["decor_cls"], name_size(c, 14, 76)
+        sub = " · ".join(x for x in (c.get("title", ""), c.get("tagline", "")) if x)
+        ld_in = " ".join(md(x) for x in (c.get("lead") or []) if x)
+        body = _one_page_sections(c, th, proj_mode="grid")
+        return (fmt('<section class="page %s one-pg" style="--name:%s"><header class="shead">%s<div class="s-tx">'
+                    '<span class="tape">%s</span><p class="title">%s</p>%s</div></header>'
+                    '<ul class="crow pills">%s%s</ul>%s<main class="col body">%s%s%s</main></section>',
+                    cls, nm, photo_html(c, th), E(c["name"]), E(sub),
+                    ('<p class="lead-in">%s</p>' % ld_in if ld_in else ""),
+                    contact_html(c), facts_html(c), WAVELINE, body, open_html(c), honest_html(c)),)
+
+    if lay == "edit":
+        cls, nm = "L-edit " + th["decor_cls"], name_size(c, 22, 120)
+        ex_list = c.get("extras") or []
+        extras = '<p class="e-x">%s</p>' % E("、".join(ex_list)) if ex_list else ""
+        main = _one_page_sections(c, th, include_skills=False, include_edu=False, use_entries=True)
+        return (fmt('<section class="page %s p3 one-pg" style="--name:%s"><header class="ehead">'
+                    '<div class="efolio"><span>%s</span><span>%s</span></div><h1 class="name">%s</h1>'
+                    '<p class="ekick"><span class="ekick-t">%s</span><span class="ekick-s">%s</span></p></header>'
+                    '<div class="erule"></div>'
+                    '<div class="ecols"><aside class="col e-l">%s<ul class="contact">%s</ul>%s%s%s</aside>'
+                    '<main class="col e-r">%s%s%s%s%s</main></div></section>',
+                    cls, nm, "个人简历", "01 / 01", E(c["name"]), E(c.get("title", "")), E(c.get("tagline", "")),
+                    photo_html(c, th), contact_html(c),
+                    _sec_block(c, "edu", "教育经历", th, edu_html(c)),
+                    _sec_block(c, "skills", "专业技能", th, skills_plain(c)), extras,
+                    lead_html(c), facts_inline(c), main, _eopen_html(c), honest_html(c)),)
+
+    # align（含公文端正红 / 石墨 / 工业橙）
+    cls, nm = "L-align " + th["decor_cls"] + (" a-center" if th.get("center") else ""), name_size(c, 15, 84)
+    mast = '<p class="amast">%s</p>' % E(th["mast"]) if th.get("mast") else ""
+    body = _one_page_sections(c, th, proj_mode="rows")
+    return (fmt('<section class="page %s p3 one-pg" style="--name:%s"><header class="ahead">%s%s'
+                '<div class="a-tx"><h1 class="name">%s</h1><p class="title">%s</p><p class="tagline">%s</p>%s</div>'
+                '<ul class="contact">%s</ul></header><div class="arule"></div>'
+                '<main class="col body">%s%s%s%s</main></section>',
+                cls, nm, mast, photo_html(c, th), E(c["name"]), E(c.get("title", "")), E(c.get("tagline", "")),
+                facts_inline(c), contact_html(c), lead_html(c), body, open_html(c), honest_html(c)),)
 
 
 PAGES = {"banner": banner_pages, "side": side_pages, "card": card_pages, "center": center_pages,
@@ -767,7 +1037,7 @@ b{font-weight:700}
 .grp-h{display:flex;align-items:center;gap:1.8mm;font-size:8.6pt;font-weight:800;margin-bottom:1.3mm}
 .grp-h .ic{width:3.8mm;height:3.8mm;color:var(--pri)}
 .chips{display:flex;flex-wrap:wrap;gap:1.4mm}
-.chip{display:inline-flex;align-items:center;gap:1.3mm;font-size:7.8pt;line-height:1.25;padding:1mm 2.3mm;border-radius:var(--r-chip);background:var(--chip-bg);border:var(--chip-bd);max-width:100%;color:var(--ink)}
+.chip{display:inline-flex;align-items:center;gap:1.3mm;font-size:7.8pt;line-height:1.25;padding:1mm 2.3mm;border-radius:var(--r-chip);background:var(--chip-bg);border:var(--chip-bd);max-width:100%;color:var(--chip-ink)}
 .chip .ctile{display:grid;place-items:center;width:4.6mm;height:4.6mm;border-radius:1.2mm;background:#fff;flex:none}
 .chip .ctile .ic{width:3.2mm;height:3.2mm}
 .gtile{display:grid;place-items:center;width:4.4mm;height:4.4mm;border-radius:1mm;background:#fff;flex:none}
@@ -950,7 +1220,7 @@ b{font-weight:700}
 .tl>.node::before{content:"";position:absolute;left:0;top:1.4mm;width:5.6mm;height:5.6mm;border-radius:50%;background:var(--pri);box-shadow:0 0 0 1.3mm var(--paper)}
 .tl>.node>.open{margin-top:1.4mm}
 .tl .rows>.card{position:relative;background:none;border:0;box-shadow:none;padding:2mm 0 3mm;--pill:var(--pri-soft)}
-.tl .rows>.card::before{content:"";position:absolute;left:1.6mm;top:4.4mm;width:2.3mm;height:2.3mm;border-radius:50%;background:var(--pri)}
+.tl .rows>.card::before{content:"";position:absolute;left:-8.4mm;top:4.4mm;width:2.3mm;height:2.3mm;border-radius:50%;background:var(--pri)}
 .tl .job{position:relative;padding-left:10mm}
 .tl .job::before{content:"";position:absolute;left:1.5mm;top:5.4mm;width:2.4mm;height:2.4mm;border-radius:50%;background:var(--pri)}
 .tl .jtail .job{padding-left:0}
@@ -1156,7 +1426,7 @@ def vars_css(th):
             ("--acc-soft", v["acc-soft"]), ("--side-line", v["side-line"]), ("--side-muted", v["side-muted"]),
             ("--side-panel", v["side-panel"]), ("--side-acc", v["side-acc"]),
             ("--card-bg", v["card-bg"]), ("--card-bd", v["card-bd"]), ("--card-sh", v["card-sh"]),
-            ("--pill", v["pill"]), ("--chip-bg", v["chip-bg"]), ("--chip-bd", v["chip-bd"]),
+            ("--pill", v["pill"]), ("--chip-bg", v["chip-bg"]), ("--chip-bd", v["chip-bd"]), ("--chip-ink", v["chip-ink"]),
             ("--r-chip", v["r-chip"]), ("--r-card", v["r-card"]),
             ("--cn", body), ("--cn-head", head), ("--cn-serif", serif),
             ("--latin", '"%s"' % latin[0] if latin else "inherit"), ("--leaf", leaf)]
@@ -1213,18 +1483,21 @@ SHELL = ("<!DOCTYPE html>\n<html lang=\"zh-CN\">\n<head>\n<meta charset=\"UTF-8\
          "<body id=\"flat\">\n__BODY__\n__MEASURE__\n</body>\n</html>\n")
 
 
-def build_html(c, t, title=None, density="std", measure=True):
-    """density：std / tight / roomy，或按页给的元组 ("tight", "roomy")；measure=False 时剥离量尺脚本（交付干净版）。"""
+def build_html(c, t, title=None, density="std", measure=True, pages=None):
+    """density：std / tight / roomy，或按页给的元组 ("tight", "roomy")；measure=False 时剥离量尺脚本（交付干净版）。
+    pages：1（单页版）或 2（两页版）；不传时读 c.get('pages', 2)。"""
     th = resolve(t)
     th["_c"] = c
-    body = "".join(PAGES[th["layout"]](c, th))
+    n_pages = int(pages if pages is not None else c.get("pages", 2))
+    body = "".join(one_page(c, th) if n_pages == 1 else PAGES[th["layout"]](c, th))
     ds = tuple(density) if isinstance(density, (tuple, list)) else (density,)
     if ds != ("std",):
         parts = body.split('<section class="page ')
         body = parts[0] + "".join('<section class="page d-%s ' % (ds[i] if i < len(ds) else ds[-1]) + p
                                   for i, p in enumerate(parts[1:]))
-    extra = "".join(DENSITY_CSS[d] for d in ("tight", "roomy") if d in ds)
-    doc = (SHELL.replace("__TITLE__", E(title or "%s · %s · %s" % (c["name"], c["title"], t["name"])))
+    one_css = ".solo{display:grid;grid-template-columns:1fr;margin-top:3.2mm}.one-pg .sec{margin-top:3.8mm;margin-bottom:2mm}.one-pg .job{padding-top:2.2mm;padding-bottom:2.2mm}"
+    extra = one_css + "".join(DENSITY_CSS[d] for d in ("tight", "roomy") if d in ds)
+    doc = (SHELL.replace("__TITLE__", E(title or "%s · %s · %s" % (c["name"], c.get("title", ""), t["name"])))
            .replace("__FONTS__", fonts_css(th))
            .replace("__VARS__", vars_css(th))
            .replace("__CSS__", CSS + extra)

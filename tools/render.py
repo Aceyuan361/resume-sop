@@ -32,6 +32,7 @@ def main():
     ap.add_argument("--pdf", action="store_true", help="同时导出 PDF")
     ap.add_argument("--no-photo", action="store_true", help="无照片版")
     ap.add_argument("--photo", help="换一张证件照（图片路径）")
+    ap.add_argument("--pages", default="auto", choices=("auto", "1", "2"), help="页数：1（单页版）/ 2（两页版）/ auto（读内容里的 pages，默认 2）")
     ap.add_argument("--density", default="auto", choices=("auto",) + DENSITIES, help="密度档，默认自动")
     a = ap.parse_args()
 
@@ -49,16 +50,17 @@ def main():
         c["photo"] = None
     if a.photo:
         c["photo"] = a.photo
+    n_pages = int(c.get("pages", 2)) if a.pages == "auto" else int(a.pages)
 
     out = os.path.abspath(a.out)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     html_path = out + ".html"
-    fixed = (a.density, a.density) if a.density != "auto" else None
+    fixed = (a.density,) * n_pages if a.density != "auto" else None
     try:
-        doc, th, ds, fills = bt.fit(c, t, html_path, clean=True, fixed=fixed)
+        doc, th, ds, fills = bt.fit(c, t, html_path, clean=True, fixed=fixed, pages=n_pages)
     except (KeyError, AssertionError) as e:
         sys.exit("主题配方不成立：%s" % e)
-    pngs = shoot.shoot(html_path, out, 2, 2)
+    pngs = shoot.shoot(html_path, out, n_pages, 2)
     pdf = None
     if a.pdf:
         pdf = out + ".pdf"
