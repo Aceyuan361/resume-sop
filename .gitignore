@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.pyc
+
+# 设计规范发牌脚本的状态目录与旧工具缓存
+.taste-skill/
+.mimosa/
+
+# 日志与系统文件
+*.log
+.DS_Store
+Thumbs.db
+
+# 32 份示例 PDF 体积较大（~50MB），运行 python tools/export_pdfs.py 即可重新导出，不入 Git 以保证克隆速度
+references/pdf/
+
+# 可重新生成的逐页截图（跑 build_themes.py --shoot / export_pdfs.py / check_gallery.py 即得）
+# 验收墙 sheet-*.png、pdfshots/wall-*.png、主题册截图保留
+test/shots/*-p1.png
+test/shots/*-p2.png
+test/shots/_zoom_*.png
+test/pdfshots/*-f1.png
+test/pdfshots/*-f2.png
+
+# 防止任何个人真实简历数据误入开源仓
+private/
+*shiyi*
+*拾壹*
