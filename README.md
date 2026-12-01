@@ -2,6 +2,10 @@
 
 **一句话**：别人用 AI 生成简历，这个 skill 把 AI 当员工用——它问你、你答它、它落笔、你查账。主题库负责"好看"，六步工序 + 红蓝对抗负责"过硬"，不过线的简历不出厂。
 
+> **🙋 普通人零门槛入口（不用装任何编程工具）**：直接复制 [2 段万能提示词（豆包 / DeepSeek / ChatGPT 通用）](references/quick-prompts.md)，2 分钟就能跑通「先体检反问 → 不编数字 → 真实改写 → HR 6 秒拷问」。
+>
+> **👀 在线逛 32 套简历试衣间**：[GitHub Pages 在线预览](https://aceyuan361.github.io/resume-sop/)（或本地打开 [references/gallery.html](references/gallery.html)）
+
 ![主题册](references/gallery-shot.png)
 
 ## 这是什么
@@ -85,4 +89,4 @@ resume-sop/
 
 ## 许可证
 
-待定（建议 MIT）。演示人物与照片为虚构 / AI 生成，不对应任何真人；使用真实数据时请自行脱敏。
+[MIT License](./LICENSE)。演示人物「苏晚晴」与照片为虚构 / AI 生成，不对应任何真人；使用真实数据时请自行脱敏。
